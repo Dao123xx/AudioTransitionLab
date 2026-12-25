@@ -1,0 +1,16 @@
+{
+  "name": "audiotransitionlab",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "丝滑一下 · 音频转场实验室 (AudioTransitionLab) — 100 种一键音频出场/入场动效与剪辑点无缝衔接引擎",
+  "bin": {
+    "audiolab": "./bin/audiolab.mjs"
+  },
+  "scripts": {
+    "ui": "node ./bin/audiolab.mjs ui",
+    "start": "node ./bin/audiolab.mjs ui --no-open",
+    "mcp": "node ./bin/audiolab.mjs mcp",
+    "doctor": "node ./bin/audiolab.mjs doctor"
+  },
+  "license": "MIT"
+}
