@@ -3,139 +3,185 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>丝滑一下 · 音频转场实验室 (100 种一键音频动效)</title>
+  <title>丝滑一下 · 100 种一键音频出入场 & 转场工作室</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
-  <div class="shell">
-    <!-- Top Header -->
-    <header class="header">
+  <div class="app">
+    <!-- Minimal Studio Header -->
+    <header class="topbar">
       <div class="brand">
-        <div class="logo-mark" aria-hidden="true">
-          <span></span><span></span><span></span><span></span>
+        <div class="brand-glyph" aria-hidden="true">
+          <span></span><span></span><span></span>
         </div>
-        <div>
-          <h1>丝滑一下 <span class="badge-pill">100 PRESETS</span></h1>
-          <p class="sub">像给画面加出入场动画与转场一样，一键给 BGM / 音效加专业断尾、入场与无缝衔接</p>
+        <div class="brand-text">
+          <div class="brand-row">
+            <h1>丝滑一下</h1>
+            <span class="version-pill">100 PRESETS</span>
+          </div>
+          <p class="tagline">像给画面加出入场动画一样，一键给音乐加电影感断尾、入场与剪辑点无缝衔接</p>
         </div>
       </div>
-      <div class="header-right">
-        <span class="mode-badge" id="modeBadge">48kHz DSP 引擎就绪</span>
+
+      <div class="topbar-right">
+        <label class="instant-toggle" title="点击预设卡片时自动渲染并从效果点前 2 秒起播">
+          <input type="checkbox" id="autoPreviewCheck" checked />
+          <span class="toggle-track"><span class="toggle-thumb"></span></span>
+          <span>点选即试听</span>
+        </label>
         <button class="btn btn-ghost btn-sm" id="openOutBtn">打开输出目录</button>
       </div>
     </header>
 
-    <!-- Primary Mode Tabs -->
-    <nav class="primary-tabs" id="primaryTabs">
-      <button class="ptab active" data-mode="out">
-        <span class="ptab-title">出场收尾</span>
-        <span class="ptab-count" id="countOut">50</span>
+    <!-- Mode Switcher (Primary 3 Tabs) -->
+    <nav class="mode-nav" id="primaryTabs">
+      <button class="mode-tab active" data-mode="out">
+        <span>出场收尾</span>
+        <span class="tab-num" id="countOut">50</span>
       </button>
-      <button class="ptab" data-mode="in">
-        <span class="ptab-title">入场开篇</span>
-        <span class="ptab-count" id="countIn">25</span>
+      <button class="mode-tab" data-mode="in">
+        <span>入场开篇</span>
+        <span class="tab-num" id="countIn">25</span>
       </button>
-      <button class="ptab" data-mode="transition">
-        <span class="ptab-title">双轨衔接 (A → B)</span>
-        <span class="ptab-count" id="countTrans">25</span>
+      <button class="mode-tab" data-mode="transition">
+        <span>双轨衔接 A → B</span>
+        <span class="tab-num" id="countTrans">25</span>
       </button>
     </nav>
 
-    <!-- Audio Source Panel (Single for out/in, Dual for transition) -->
-    <section class="card source-card" id="singleSourceCard">
-      <div class="source-row">
-        <div class="dropzone compact" id="singleDrop">
+    <!-- Studio Stage: Source Bar + Interactive Waveform Monitor -->
+    <section class="stage-card">
+      <!-- Single Track Source Bar -->
+      <div class="source-bar" id="singleSourceBar">
+        <div class="source-identity" id="singleDrop" title="点击或拖入本地音视频替换当前音源">
           <input type="file" id="singleFile" accept="audio/*,video/*" hidden />
-          <div id="singleDropText">拖拽任意 MP3 / WAV / FLAC / M4A / MP4 到这里，或点击选择</div>
+          <span class="source-dot"></span>
+          <div class="source-meta">
+            <span class="source-label">当前音源</span>
+            <span class="source-name" id="singleTrackName">正在随机加载真歌演示曲...</span>
+          </div>
+          <span class="mono-pill" id="singleTrackDur">—</span>
         </div>
-        <button class="btn btn-accent-soft" id="loadDemoSingleBtn" type="button">✨ 一键加载演示曲</button>
+
+        <div class="source-actions">
+          <button class="btn btn-subtle btn-sm" id="shuffleSingleBtn" type="button" title="从 7 首真实歌曲中随机切换一首">
+            🎲 随机换歌
+          </button>
+          <button class="btn btn-subtle btn-sm" id="uploadSingleBtn" type="button">
+            上传本地音频
+          </button>
+          <button class="btn btn-ghost btn-sm" id="trimToggleBtn" type="button">
+            截取区间
+          </button>
+        </div>
       </div>
 
-      <div class="trim-bar hidden" id="trimBar">
-        <div class="file-pill" id="singleFileInfo">—</div>
-        <div class="trim-inputs">
-          <label>起点(s) <input type="number" id="startSec" step="0.5" min="0" value="0" /></label>
-          <label>终点(s) <input type="number" id="endSec" step="0.5" min="0" value="10" /></label>
-          <button class="btn btn-ghost btn-xs" id="fullLenBtn" type="button">全长</button>
+      <!-- Collapsible Trim Row -->
+      <div class="trim-drawer hidden" id="trimDrawer">
+        <span class="trim-tip">只处理片段的局部区间（推荐 8~12 秒方便快速试听断尾）：</span>
+        <div class="trim-controls">
+          <label>起点 <input type="number" id="startSec" step="0.5" min="0" value="0" /> s</label>
+          <label>终点 <input type="number" id="endSec" step="0.5" min="0" value="10" /> s</label>
+          <button class="btn btn-ghost btn-xs" id="fullLenBtn" type="button">恢复全长</button>
         </div>
       </div>
-    </section>
 
-    <section class="card source-card hidden" id="dualSourceCard">
-      <div class="source-head">
-        <span class="hint-text">拖入两段音频 A（前段）与 B（后段），将在剪辑点自动完成无缝衔接</span>
-        <button class="btn btn-accent-soft" id="loadDemoDualBtn" type="button">✨ 一键加载双轨演示曲 A + B</button>
-      </div>
-      <div class="dual-drop">
-        <div class="dropzone compact" id="dropA">
+      <!-- Dual Track Source Bar -->
+      <div class="dual-bar hidden" id="dualSourceBar">
+        <div class="dual-slot" id="dropA" title="点击或拖入音频 A">
           <input type="file" id="fileA" accept="audio/*,video/*" hidden />
-          <span class="slot-tag">音频 A</span>
-          <span id="textA">点击或拖入前段音频</span>
+          <span class="slot-badge">A 前段</span>
+          <span class="slot-name" id="textA">点击或拖入音频 A</span>
         </div>
-        <div class="arrow-sep">→</div>
-        <div class="dropzone compact" id="dropB">
+        <span class="dual-arrow">→</span>
+        <div class="dual-slot" id="dropB" title="点击或拖入音频 B">
           <input type="file" id="fileB" accept="audio/*,video/*" hidden />
-          <span class="slot-tag">音频 B</span>
-          <span id="textB">点击或拖入后段音频</span>
+          <span class="slot-badge">B 后段</span>
+          <span class="slot-name" id="textB">点击或拖入音频 B</span>
+        </div>
+        <button class="btn btn-subtle btn-sm" id="shuffleDualBtn" type="button">🎲 随机双曲</button>
+      </div>
+
+      <!-- Waveform Monitor Canvas -->
+      <div class="monitor-wrap" id="monitorWrap">
+        <div class="monitor-head">
+          <div class="monitor-title-wrap">
+            <span class="status-led" id="renderLed"></span>
+            <span class="monitor-title" id="monitorTitle">点击下方任意预设，即刻试听效果</span>
+          </div>
+          <div class="monitor-stats" id="monitorStats">—</div>
+        </div>
+
+        <div class="wave-canvas-box" id="waveBox">
+          <canvas id="waveCanvas"></canvas>
+          <div class="wave-overlay hidden" id="waveLoading">
+            <span class="shimmer-dot"></span>
+            <span>48kHz DSP 实时运算中...</span>
+          </div>
+        </div>
+
+        <div class="transport-bar">
+          <div class="transport-left">
+            <button class="btn btn-primary btn-sm" id="playPauseBtn" disabled title="空格键 Space 播放/暂停">
+              ▶ 播放
+            </button>
+            <button class="btn btn-subtle btn-sm" id="replayCueBtn" disabled title="直接跳到效果作用点前 2 秒重听">
+              ↺ 重播效果点
+            </button>
+            <div class="ab-switch" id="abSwitch">
+              <button type="button" class="ab-btn active" data-ab="fx" disabled>效果后</button>
+              <button type="button" class="ab-btn" data-ab="orig" disabled>原声对比</button>
+            </div>
+            <span class="time-readout" id="timeReadout">00:00.0 / 00:00.0</span>
+          </div>
+
+          <div class="transport-right">
+            <button class="btn btn-ghost btn-sm hidden" id="revealBtn">Finder 定位</button>
+            <a class="btn btn-subtle btn-sm disabled" id="downloadBtn" download>下载成品</a>
+          </div>
+        </div>
+
+        <!-- Recent Audition History Strip -->
+        <div class="history-strip hidden" id="historyStrip">
+          <span class="history-label">最近试听</span>
+          <div class="history-chips" id="historyChips"></div>
         </div>
       </div>
+
+      <audio id="audioEl" preload="auto"></audio>
     </section>
 
-    <!-- Result A/B Player (appears immediately on render) -->
-    <section class="card result-card hidden" id="resultCard">
-      <div class="result-head">
-        <div>
-          <div class="result-title" id="resTitle">—</div>
-          <div class="result-meta" id="resMeta">—</div>
-        </div>
-        <div class="result-actions">
-          <button class="btn btn-ghost btn-sm" id="resRevealBtn">Finder 定位</button>
-          <a class="btn btn-accent-soft btn-sm" id="resDownloadBtn" download>下载成品</a>
-        </div>
-      </div>
-      <div class="ab-grid" id="abGrid">
-        <div class="player-box highlight">
-          <span class="player-label">✨ 效果成品（自动播放）</span>
-          <audio id="outAudio" controls></audio>
-        </div>
-        <div class="player-box" id="origPlayerBox">
-          <span class="player-label">原声对比</span>
-          <audio id="origAudio" controls></audio>
-        </div>
-      </div>
-    </section>
-
-    <!-- Preset Browser (Progressive Disclosure: Hot Top 8 + Scene Pills + Search + Favorites) -->
-    <section class="card browser-card">
-      <div class="browser-toolbar">
-        <div class="category-pills" id="categoryPills"></div>
-        <div class="search-wrap">
+    <!-- Preset Browser -->
+    <section class="browser-section">
+      <div class="browser-top">
+        <div class="cat-pills" id="categoryPills"></div>
+        <div class="search-box">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           <input type="search" id="searchInput" placeholder="搜场景：口播 / 急停 / 回忆 / 气浪 / 电话..." />
         </div>
       </div>
 
-      <div class="browser-subbar">
-        <span id="filterHint">当前显示：热门精选（点击上方场景胶囊或搜索探索全部预设）</span>
-        <span class="fav-hint">点击卡片右上角 ☆ 可收藏常用效果</span>
+      <div class="browser-meta">
+        <span id="filterHint">—</span>
+        <span class="kbd-hint">快捷键：<kbd>Space</kbd> 播放/暂停 · <kbd>R</kbd> 重播效果点</span>
       </div>
 
       <div class="preset-grid" id="presetGrid"></div>
     </section>
   </div>
 
-  <!-- Sticky Bottom Studio Control Bar -->
-  <div class="studio-dock">
+  <!-- Minimal Floating Studio Dock -->
+  <div class="dock">
     <div class="dock-inner">
-      <div class="dock-selection" id="dockSelection"></div>
+      <div class="dock-chips" id="dockSelection"></div>
 
-      <div class="dock-controls">
-        <label class="mini-slider" title="效果作用时长">
+      <div class="dock-params">
+        <label class="param-item">
           <span>时长</span>
           <input type="range" id="durSlider" min="0.4" max="3.5" step="0.1" value="1.5" />
           <code id="durVal">1.5s</code>
         </label>
-        <label class="mini-slider" title="效果浓郁强度">
+        <label class="param-item">
           <span>强度</span>
           <input type="range" id="intSlider" min="0.5" max="1.4" step="0.1" value="1.0" />
           <code id="intVal">标准</code>
@@ -144,7 +190,7 @@
           <option value="mp3" selected>MP3</option>
           <option value="wav">WAV</option>
         </select>
-        <button class="btn btn-primary" id="renderBtn">一键生成并试听</button>
+        <button class="btn btn-primary" id="renderBtn">重新渲染</button>
       </div>
     </div>
   </div>

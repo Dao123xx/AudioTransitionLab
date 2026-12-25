@@ -8,7 +8,6 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CATEGORIES, IN_PRESETS, OUT_PRESETS, TRANSITION_PRESETS } from './presets.mjs';
 import {
-  ensureDemoTrack,
   probeAudio,
   processSingleClip,
   processTransition,
@@ -17,6 +16,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const PUBLIC_DIR = path.join(PROJECT_ROOT, 'public');
+const DEMOS_DIR = path.join(PROJECT_ROOT, 'demos');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -86,6 +86,28 @@ async function streamFile(req, res, filePath, download = false, downloadName = '
   }
 }
 
+async function loadDemoCatalog() {
+  if (!fs.existsSync(DEMOS_DIR)) return [];
+  const entries = (await fsp.readdir(DEMOS_DIR))
+    .filter((f) => /\.(mp3|wav|m4a|flac)$/i.test(f))
+    .sort();
+  const list = [];
+  for (const fname of entries) {
+    const fp = path.join(DEMOS_DIR, fname);
+    const stat = await fsp.stat(fp);
+    const info = await probeAudio(fp);
+    const cleanName = fname.replace(/^\d+_/, '');
+    list.push({
+      fileName: fname,
+      displayName: cleanName.replace(/\.[^.]+$/, ''),
+      filePath: fp,
+      durationSec: Number((info.durationSec || 16).toFixed(2)),
+      sizeBytes: stat.size,
+    });
+  }
+  return list;
+}
+
 export async function startWebServer({
   port = parseInt(process.env.PORT || '4322', 10),
   host = process.env.HOST || (process.env.AUDIOLAB_CLOUD === '1' ? '0.0.0.0' : '127.0.0.1'),
@@ -96,22 +118,29 @@ export async function startWebServer({
     ? path.join(os.tmpdir(), 'audiolab-cloud-output')
     : path.join(PROJECT_ROOT, 'output');
   const uploadDir = path.join(os.tmpdir(), 'audiolab-uploads');
-  const demoDir = path.join(os.tmpdir(), 'audiolab-demos');
 
   await fsp.mkdir(outputDir, { recursive: true });
   await fsp.mkdir(uploadDir, { recursive: true });
-  await fsp.mkdir(demoDir, { recursive: true });
 
-  // Prepare built-in demo tracks (A & B) so online/local users can 1-click audition all 100 presets
-  const demoPathA = path.join(demoDir, 'Demo_A_SynthPop_120BPM.mp3');
-  const demoPathB = path.join(demoDir, 'Demo_B_Electro_128BPM.mp3');
-  ensureDemoTrack(demoPathA, 'A').catch(() => {});
-  ensureDemoTrack(demoPathB, 'B').catch(() => {});
-
+  const demoCatalog = await loadDemoCatalog();
   const uploads = new Map();
   const renders = new Map();
 
-  // Auto-cleanup in cloud mode every 5 minutes
+  function registerDemo(demo) {
+    const id = `demo_${crypto.randomBytes(4).toString('hex')}`;
+    const rec = {
+      id,
+      name: demo.displayName,
+      filePath: demo.filePath,
+      durationSec: demo.durationSec,
+      sizeBytes: demo.sizeBytes,
+      isDemo: true,
+      createdAt: Date.now(),
+    };
+    uploads.set(id, rec);
+    return rec;
+  }
+
   if (isCloud) {
     setInterval(() => {
       const cutoff = Date.now() - 30 * 60 * 1000;
@@ -139,6 +168,7 @@ export async function startWebServer({
         ok: true,
         service: 'audiotransitionlab',
         isCloud,
+        demoCount: demoCatalog.length,
         presetsTotal: OUT_PRESETS.length + IN_PRESETS.length + TRANSITION_PRESETS.length,
       });
     }
@@ -147,6 +177,8 @@ export async function startWebServer({
       return sendJson(res, 200, {
         isCloud,
         outputDir: isCloud ? '云端临时空间（30 分钟自动清理）' : outputDir,
+        demoCount: demoCatalog.length,
+        demoNames: demoCatalog.map((d) => d.displayName),
         categories: CATEGORIES,
         outPresets: OUT_PRESETS,
         inPresets: IN_PRESETS,
@@ -160,24 +192,28 @@ export async function startWebServer({
       });
     }
 
+    // Random real demo song (avoids repeating the current track)
     if (req.method === 'POST' && p === '/api/load-demo') {
-      const which = url.searchParams.get('which') || 'A';
-      const target = which === 'B' ? demoPathB : demoPathA;
-      await ensureDemoTrack(target, which === 'B' ? 'B' : 'A');
-      const stat = await fsp.stat(target);
-      const info = await probeAudio(target);
-      const id = `demo_${which}_${crypto.randomBytes(3).toString('hex')}`;
-      const rec = {
-        id,
-        name: which === 'B' ? '演示曲 B · 动感电音 (128 BPM).mp3' : '演示曲 A · 氛围合成器 (120 BPM).mp3',
-        filePath: target,
-        durationSec: Number(info.durationSec.toFixed(2)),
-        sizeBytes: stat.size,
-        isDemo: true,
-        createdAt: Date.now(),
-      };
-      uploads.set(id, rec);
-      return sendJson(res, 200, { upload: rec });
+      if (demoCatalog.length === 0) {
+        return sendJson(res, 404, { error: '未找到内置演示曲库' });
+      }
+      const exclude = url.searchParams.get('exclude') || '';
+      const pool = demoCatalog.filter((d) => d.displayName !== exclude);
+      const list = pool.length > 0 ? pool : demoCatalog;
+      const pick = list[Math.floor(Math.random() * list.length)];
+      return sendJson(res, 200, { upload: registerDemo(pick) });
+    }
+
+    // Random pair of 2 distinct real demo songs for dual transition mode
+    if (req.method === 'POST' && p === '/api/load-demo-pair') {
+      if (demoCatalog.length < 2) {
+        return sendJson(res, 404, { error: '演示曲库不足 2 首' });
+      }
+      const shuffled = [...demoCatalog].sort(() => Math.random() - 0.5);
+      return sendJson(res, 200, {
+        uploadA: registerDemo(shuffled[0]),
+        uploadB: registerDemo(shuffled[1]),
+      });
     }
 
     if (req.method === 'POST' && p === '/api/upload') {
@@ -206,7 +242,7 @@ export async function startWebServer({
       const info = await probeAudio(filePath);
       const rec = {
         id,
-        name,
+        name: name.replace(/\.[^.]+$/, ''),
         filePath,
         durationSec: Number(info.durationSec.toFixed(2)),
         sizeBytes: bytes,
@@ -227,25 +263,49 @@ export async function startWebServer({
       try {
         const body = await readJsonBody(req);
         const src = uploads.get(body.uploadId);
-        if (!src) return sendJson(res, 400, { error: '请先上传音频或点击「一键加载演示曲」' });
+        if (!src) return sendJson(res, 400, { error: '请先加载演示曲或上传音频' });
+
+        const startSec = body.startSec !== '' && body.startSec !== null && body.startSec !== undefined ? Number(body.startSec) : null;
+        const endSec = body.endSec !== '' && body.endSec !== null && body.endSec !== undefined ? Number(body.endSec) : null;
+        const inDur = Number(body.inDuration) || 1.2;
+        const outDur = Number(body.outDuration) || 1.5;
 
         const t0 = Date.now();
         const result = await processSingleClip({
           inputPath: src.filePath,
           outputDir,
-          originalName: src.name,
-          startSec: body.startSec !== '' && body.startSec !== null && body.startSec !== undefined ? Number(body.startSec) : null,
-          endSec: body.endSec !== '' && body.endSec !== null && body.endSec !== undefined ? Number(body.endSec) : null,
+          originalName: `${src.name}.mp3`,
+          startSec,
+          endSec,
           inPreset: body.inPreset || 'in_none',
-          inDuration: Number(body.inDuration) || 1.2,
+          inDuration: inDur,
           outPreset: body.outPreset || 'out_cinema_hall',
-          outDuration: Number(body.outDuration) || 1.5,
+          outDuration: outDur,
           intensity: Number(body.intensity) || 1.0,
           outputFormat: body.outputFormat || 'mp3',
         });
 
+        // Compute smart cue point (focusSec) so user hears the FX immediately instead of waiting!
+        const clipLen = endSec && endSec > (startSec || 0) ? endSec - (startSec || 0) : src.durationSec;
+        const focusMode = body.focusMode || 'out';
+        let focusSec = 0;
+        let fxRegion = { start: 0, end: Math.min(result.durationSec, inDur) };
+        if (focusMode === 'out' && body.outPreset !== 'out_none') {
+          const outStart = Math.max(0, clipLen - outDur);
+          focusSec = Math.max(0, outStart - 2.0);
+          fxRegion = { start: outStart, end: result.durationSec };
+        }
+
         const id = crypto.randomBytes(6).toString('hex');
-        const rec = { id, ...result, elapsedMs: Date.now() - t0, createdAt: Date.now() };
+        const rec = {
+          id,
+          ...result,
+          sourceName: src.name,
+          focusSec: Number(focusSec.toFixed(2)),
+          fxRegion,
+          elapsedMs: Date.now() - t0,
+          createdAt: Date.now(),
+        };
         renders.set(id, rec);
         return sendJson(res, 200, { render: rec });
       } catch (err) {
@@ -258,23 +318,36 @@ export async function startWebServer({
         const body = await readJsonBody(req);
         const srcA = uploads.get(body.uploadIdA);
         const srcB = uploads.get(body.uploadIdB);
-        if (!srcA || !srcB) return sendJson(res, 400, { error: '请先上传音频 A 和音频 B（或点击加载演示双轨）' });
+        if (!srcA || !srcB) return sendJson(res, 400, { error: '请先加载双轨演示曲或上传音频 A / B' });
 
+        const trDur = Number(body.transitionDuration) || 2.0;
         const t0 = Date.now();
         const result = await processTransition({
           inputPathA: srcA.filePath,
           inputPathB: srcB.filePath,
           outputDir,
-          nameA: srcA.name,
-          nameB: srcB.name,
+          nameA: `${srcA.name}.mp3`,
+          nameB: `${srcB.name}.mp3`,
           transitionPreset: body.transitionPreset || 'tr_eq_crossfade',
-          transitionDuration: Number(body.transitionDuration) || 2.0,
+          transitionDuration: trDur,
           intensity: Number(body.intensity) || 1.0,
           outputFormat: body.outputFormat || 'mp3',
         });
 
+        const cutStart = Math.max(0, srcA.durationSec - trDur);
+        const focusSec = Math.max(0, cutStart - 2.2);
+        const fxRegion = { start: cutStart, end: Math.min(result.durationSec, cutStart + trDur + 0.5) };
+
         const id = crypto.randomBytes(6).toString('hex');
-        const rec = { id, ...result, elapsedMs: Date.now() - t0, createdAt: Date.now() };
+        const rec = {
+          id,
+          ...result,
+          sourceName: `${srcA.name} → ${srcB.name}`,
+          focusSec: Number(focusSec.toFixed(2)),
+          fxRegion,
+          elapsedMs: Date.now() - t0,
+          createdAt: Date.now(),
+        };
         renders.set(id, rec);
         return sendJson(res, 200, { render: rec });
       } catch (err) {
@@ -317,7 +390,7 @@ export async function startWebServer({
     const addr = `http://${displayHost}:${port}`;
     console.log(`\n  🎛️  丝滑一下 · 音频转场实验室 (AudioTransitionLab) 已启动`);
     console.log(`  ➜  访问地址: ${addr} (${isCloud ? '云端模式' : '本地模式'})`);
-    console.log(`  ➜  内置预设: 50 出场 + 25 入场 + 25 衔接 = 100 个\n`);
+    console.log(`  ➜  真歌演示库: ${demoCatalog.length} 首 | 预设库: 100 个\n`);
     if (openBrowser && !isCloud) {
       execFile('open', [addr], () => {});
     }
